@@ -1923,7 +1923,7 @@ body.crashed #glass-reflection {
     <div id="headlight-sweep"></div>
     <div id="dash-boost"></div>
     <div id="touch-controls" aria-label="Driving controls">
-      <button type="button" class="touch-control brake" id="touch-brake" data-control="brake" aria-label="Hold to brake">▼<small>BRAKE</small></button>
+      <button type="button" class="touch-control brake" id="touch-brake" data-control="brake" aria-label="Hold to brake; double-tap to recalibrate tilt">▼<small>BRAKE</small></button>
       <button type="button" class="touch-control gas" id="touch-gas" data-control="gas" aria-label="Hold to accelerate">▲<small>GAS</small></button>
       <button type="button" class="touch-control boost" id="touch-boost" data-control="boost" aria-label="Hold to use nitro">⚡<small>NITRO</small></button>
     </div>
@@ -2039,7 +2039,7 @@ body.crashed #glass-reflection {
 <div id="tilt-status" style="display:none" role="status" aria-live="polite"><span id="tilt-text">TILT · TAP TO ENABLE</span><span id="tilt-track"><i id="tilt-dot"></i></span></div>
 <div id="orientation-overlay" aria-live="polite"><div><span class="rotate-icon">↻ ▭</span><b>ROTATE TO LANDSCAPE</b><p>CAR DRIVE 3D is designed for horizontal play. Turn your phone sideways to continue.</p></div></div>
 <div id="calib-bar" style="display:none;position:fixed;left:50%;top:15%;transform:translateX(-50%);width:44%;max-width:340px;z-index:60;pointer-events:none;text-align:center;font:800 13px/1 system-ui,sans-serif;letter-spacing:.32em;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.7)">
-  <div style="margin-bottom:9px">CALIBRATE</div>
+  <div id="calib-label" style="margin-bottom:9px">CALIBRATE</div>
   <div style="position:relative;height:10px;border-radius:5px;background:rgba(255,255,255,.2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)">
     <div id="calib-zone" style="position:absolute;left:42%;width:16%;top:0;bottom:0;border-radius:5px;background:rgba(255,255,255,.28)"></div>
     <div style="position:absolute;left:50%;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:rgba(255,255,255,.75)"></div>
@@ -2933,7 +2933,7 @@ function closeLevels() { $('levels').style.display = 'none'; }
 // ---- gamepad (standard mapping: Xbox / PlayStation / Switch Pro / most pads) ----
 // Left stick or D-pad L/R steer (analog) | RT or A gas | LT or B brake | X or RB boost
 // Y track | LB car | D-pad up day/night | D-pad down rain | Back mute | Start (or A on menus) start / restart / pause
-let padSteer = 0, padGas = 0, padBrake = 0, padBoost = false, padPrev = [], padWasDead = false, padRumbleT = 0;
+let padSteer = 0, padGas = 0, padBrake = 0, padBoost = false, padPrev = [], padWasDead = false, padRumbleT = 0, padBrakeWasDown = false;
 function padRumble(g, strong, weak, ms) {
   try { const a = g.vibrationActuator; if (a && a.playEffect) a.playEffect('dual-rumble', { startDelay: 0, duration: ms, strongMagnitude: strong, weakMagnitude: weak }); } catch (e) {}
 }
@@ -2941,7 +2941,7 @@ function pollPad() {
   const list = navigator.getGamepads ? navigator.getGamepads() : [];
   let g = null;
   for (const p of list) { if (p && p.connected) { g = p; break; } }
-  if (!g) { padSteer = padGas = padBrake = 0; padBoost = false; padPrev = []; return; }
+  if (!g) { padSteer = padGas = padBrake = 0; padBoost = false; padPrev = []; padBrakeWasDown = false; return; }
   const val = i => { const b = g.buttons[i]; return b ? (b.value > 0 ? b.value : (b.pressed ? 1 : 0)) : 0; };
   const on = i => val(i) > 0.5;
   const tz = v => v < 0.08 ? 0 : v;
@@ -2954,6 +2954,9 @@ function pollPad() {
   padSteer = dpad || -ax;
   padGas = Math.max(tz(val(7)), val(0));
   padBrake = Math.max(tz(val(6)), val(1));
+  const brakeDown = padBrake > 0.5;
+  if (brakeDown && !padBrakeWasDown) noteBrakePress();
+  padBrakeWasDown = brakeDown;
   padBoost = on(2) || on(5);
 
   const playing = run && !dead;
@@ -3021,13 +3024,39 @@ function isTunnelProgress(progress) {
 function isPlayerInsideTunnel() { return isTunnelProgress(t); }
 let timeLeft = 60, offT = 0, offTrackT = 0, countdown = 0, cdShown = -1, topSpd = 0;
 let tiltAbs = 0, tiltAbsAt = 0, calibAbsF = 0, cdCal = 0, cdHoldT = 0, cdLevelT = 0, calibBarOn = false;   // pre-GO balance bar
-function setCalibBar(on, v, even) {
+let gameplayCalStage = 0, gameplayCalElapsed = 0, gameplayCalLevelT = 0, gameplayCalAbsF = 0, brakeTapAt = 0;
+function setCalibBar(on, v, even, labelText) {
   const el = document.getElementById('calib-bar'); if (!el) return;
-  if (!on) { if (calibBarOn) { el.style.display = 'none'; calibBarOn = false; } return; }
+  const label = document.getElementById('calib-label');
+  if (!on) {
+    if (calibBarOn) { el.style.display = 'none'; calibBarOn = false; }
+    if (label) label.textContent = 'CALIBRATE';
+    return;
+  }
   if (!calibBarOn) { el.style.display = 'block'; calibBarOn = true; }
+  if (label && labelText) label.textContent = labelText;
   const dot = document.getElementById('calib-dot');
   if (dot) dot.style.left = (50 + Math.max(-1, Math.min(1, v / 20)) * 50) + '%';
   el.classList.toggle('even', !!even);
+}
+function finishGameplayCalibration(success) {
+  if (gameplayCalStage !== 2) return;
+  gameplayCalStage = 0;
+  setCalibBar(false);
+  flash(success ? 'TILT RECENTERED' : 'TILT RECENTER FAILED');
+}
+function noteBrakePress() {
+  if (!isMobile || !run || dead || paused || countdown > 0) return;
+  const now = performance.now();
+  if (now - brakeTapAt > 450) { brakeTapAt = now; return; }
+  brakeTapAt = 0;
+  if (tiltPermission !== 'granted') { flash('TILT NOT READY · TAP TILT TO ENABLE'); return; }
+  if (tiltCalibrating || gameplayCalStage) return;
+  if (now - tiltAbsAt > 700) { flash('TILT SENSOR UNAVAILABLE'); return; }
+  gameplayCalStage = 1;
+  gameplayCalElapsed = gameplayCalLevelT = 0;
+  gameplayCalAbsF = tiltAbs;
+  setCalibBar(true, gameplayCalAbsF, Math.abs(gameplayCalAbsF) < 2.5, 'LEVEL PHONE TO RECENTER');
 }
 let drafting = false, sunDisc = null, moonDisc = null, moonGlow = null;
 let windowLitMat = null;
@@ -9269,7 +9298,12 @@ function updateDash() {
 
 let renderStep = true;
 function update(dt) {
-  if (!run || dead || paused) { if (calibBarOn) setCalibBar(false); tickAudio(); return; }
+  if (!run || dead || paused) {
+    if (gameplayCalStage) gameplayCalStage = 0;
+    if (calibBarOn) setCalibBar(false);
+    tickAudio();
+    return;
+  }
   if (countdown > 0) {
     countdown -= dt;
     const n = Math.max(0, Math.ceil(countdown));
@@ -9292,7 +9326,29 @@ function update(dt) {
     } else if (calibBarOn) setCalibBar(false);
     if (countdown > 0) { tickAudio(); return; }
   }
-  if (calibBarOn) setCalibBar(false);
+  if (calibBarOn && !gameplayCalStage) setCalibBar(false);
+  if (gameplayCalStage === 1) {
+    gameplayCalElapsed += dt;
+    if (performance.now() - tiltAbsAt >= 700) {
+      gameplayCalStage = 0;
+      setCalibBar(false);
+      flash('TILT SIGNAL LOST');
+    } else {
+      gameplayCalAbsF += (tiltAbs - gameplayCalAbsF) * (1 - Math.exp(-12 * dt));
+      const even = Math.abs(gameplayCalAbsF) < 2.5;
+      gameplayCalLevelT = even ? gameplayCalLevelT + dt : 0;
+      setCalibBar(true, gameplayCalAbsF, even, even ? 'HOLD LEVEL TO RECENTER' : 'LEVEL PHONE TO RECENTER');
+      if (gameplayCalLevelT >= 0.6) {
+        gameplayCalStage = 2;
+        setCalibBar(true, 0, true, 'SETTING TILT CENTER');
+        calibrateTilt();
+      } else if (gameplayCalElapsed > 8) {
+        gameplayCalStage = 0;
+        setCalibBar(false);
+        flash('TILT RECENTER TIMED OUT');
+      }
+    }
+  }
 
   const damageFxTime = performance.now() * 0.001;
   if (playerCarModel) updateVehicleDamageEffects(playerCarModel, damageFxTime);
@@ -12234,7 +12290,9 @@ function onKey(e, down) {
     case 'ArrowLeft': case 'KeyA': kL = down; break;
     case 'ArrowRight': case 'KeyD': kR = down; break;
     case 'ArrowUp': case 'KeyW': kU = down; break;
-    case 'ArrowDown': case 'KeyS': case 'Space': kD = down; e.preventDefault(); break;
+    case 'ArrowDown': case 'KeyS': case 'Space':
+      if (down && !e.repeat) noteBrakePress();
+      kD = down; e.preventDefault(); break;
     case 'ShiftLeft': case 'ShiftRight': kB = down; break;
     case 'KeyC': if (down && !e.repeat) switchCar(); break;
     case 'Tab': if (down && !e.repeat) { e.preventDefault(); cycleCameraView(); } break;
@@ -12275,6 +12333,8 @@ function togglePause() {
   document.getElementById('pause').style.display = paused ? 'flex' : 'none';
   document.getElementById('pause-btn').textContent = paused ? 'RESUME' : 'PAUSE';
   if (paused) {
+    brakeTapAt = 0;
+    if (gameplayCalStage) { gameplayCalStage = 0; setCalibBar(false); }
     clearDrivingInputs();
   } else {
     // Resume: restore landscape fullscreen on mobile so play stays immersive
@@ -12308,6 +12368,7 @@ function start() {
   boost = 100; dead = false; run = true; shake = 0;
   if (isMobile && !tiltReady && !tiltCalibrating) { if (tiltPermission === 'granted') calibrateTilt(); else enableTiltSteering(); } revSpd = 0; revWasOn = false; revLapFlag = false; slide = 0; tireSlip = 0; tireHeat = 0; weightTransfer = 0; slipAngle = 0; lateralG = 0; carYaw = 0; carRoll = 0; combo = 0; prevT = 0; wheelAngle = 0;
   paused = false; lapTime = 0; timeLeft = 60; offT = 0; offTrackT = 0;
+  gameplayCalStage = 0; brakeTapAt = 0; setCalibBar(false);
   coachStep = 0; coachT = 0; freeGoal = 8;
   setCameraView(0);
   resetGlass();
@@ -12425,6 +12486,7 @@ function updateTiltFromEvent(e) {
       tiltRaw = tiltFiltered = tiltSteer = 0;
       setTiltBadge('TILT · READY · TAP TO RECENTER', 'active');
       updateTiltDot();
+      finishGameplayCalibration(true);
     } else if (tiltCalSamples.length === 1) {
       setTiltBadge('TILT · CENTERING… HOLD STEADY', 'calibrating');
     }
@@ -12499,15 +12561,18 @@ function calibrateTilt() {
       else {
         setTiltBadge('ROTATE TO LANDSCAPE · TAP TO RETRY', 'needs-perm');
         tiltCalibrating = false;
+        finishGameplayCalibration(false);
       }
       return;
     }
     if (tiltRawSeen === 0) {
       setTiltBadge('MOTION BLOCKED · USE HTTPS · TAP TO RETRY', 'needs-perm');
       tiltCalibrating = false;
+      finishGameplayCalibration(false);
     } else if (tiltCalSamples.length === 0) {
       setTiltBadge('ROTATE TO LANDSCAPE · TAP TO RETRY', 'needs-perm');
       tiltCalibrating = false;
+      finishGameplayCalibration(false);
     } else if (tiltCalSamples.length < 18) {
       const sorted = tiltCalSamples.slice().sort((x, y) => x - y);
       tiltZero = sorted[sorted.length >> 1];
@@ -12515,6 +12580,7 @@ function calibrateTilt() {
       tiltReady = true;
       tiltRaw = tiltFiltered = tiltSteer = 0;
       setTiltBadge('TILT · READY · TAP TO RECENTER', 'active');
+      finishGameplayCalibration(true);
     }
   };
   setTimeout(checkCalibration, 2200);
@@ -12868,17 +12934,7 @@ function init() {
         wheelBrake = true;
         horn.classList.add('active');
         try { horn.setPointerCapture(ev.pointerId); } catch (_) {}
-        // Double-tap the center brake to recenter tilt without changing its hold-to-brake behavior.
-        const _hn = performance.now();
-        if (_hn - (hornDown._last || 0) < 380) {
-          hornDown._last = 0;
-          if (isMobile) {
-            if (tiltPermission === 'granted') calibrateTilt();
-            else enableTiltSteering();
-            flash('TILT RECENTERING · HOLD PHONE LEVEL');
-          }
-        }
-        else hornDown._last = _hn;
+        noteBrakePress();
       };
       const hornUp = (ev) => {
         wheelBrake = false;
@@ -12926,6 +12982,7 @@ function init() {
     button.addEventListener('pointerdown', e => {
       if (paused || dead || !run) return;
       e.preventDefault();
+      if (control === 'brake' && ![...activeTouchPointers.values()].includes('brake')) noteBrakePress();
       activeTouchPointers.set(e.pointerId, control);
       try { button.setPointerCapture(e.pointerId); } catch (_) {}
       setControl(true);
