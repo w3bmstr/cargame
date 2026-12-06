@@ -1884,17 +1884,36 @@ body.mobile-game-active.non-cockpit #exterior-touch-controls{display:flex}
   border-color:rgba(120,255,190,.48);
   background:linear-gradient(180deg,rgba(28,125,86,.96),rgba(5,42,29,.98));
 }
+.exterior-touch-control.boost{
+  border-color:rgba(120,205,255,.52);
+  background:linear-gradient(180deg,rgba(34,105,165,.96),rgba(8,33,66,.98));
+}
 .exterior-touch-control.brake{
   border-color:rgba(255,150,140,.48);
   background:linear-gradient(180deg,rgba(150,58,54,.96),rgba(53,16,19,.98));
 }
+.exterior-speed-display{
+  position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom,0px) + 10px);
+  transform:translateX(-50%);min-width:94px;height:54px;padding:5px 12px;
+  display:flex;align-items:baseline;justify-content:center;gap:6px;
+  border:1px solid rgba(180,225,255,.42);border-radius:14px;
+  background:linear-gradient(145deg,rgba(13,27,39,.92),rgba(4,9,16,.88));
+  box-shadow:0 5px 16px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.12);
+  color:#f2fbff;font:900 clamp(22px,5vw,30px)/1 system-ui,sans-serif;
+  text-shadow:0 2px 6px rgba(0,0,0,.7);pointer-events:none;
+}
+.exterior-speed-display small{font-size:clamp(8px,1.8vw,10px);letter-spacing:.06em;text-transform:uppercase}
 .exterior-touch-control:active,.exterior-touch-control.active{
   opacity:1;filter:brightness(1.3);transform:scale(.95);
   box-shadow:0 0 0 2px rgba(160,225,255,.28),0 0 18px rgba(80,190,255,.28),inset 0 1px rgba(255,255,255,.22);
 }
+@media (orientation:portrait){
+  .exterior-speed-display{bottom:max(84px,env(safe-area-inset-bottom,0px) + 80px)}
+}
 @media (max-height:420px){
   .exterior-control-cluster{bottom:max(7px,env(safe-area-inset-bottom,0px) + 4px);gap:8px}
   .exterior-touch-control{width:clamp(52px,10vw,68px);height:clamp(54px,14vh,68px);border-radius:13px}
+  .exterior-speed-display{height:48px;bottom:max(7px,env(safe-area-inset-bottom,0px) + 4px)}
 }
 </style>
 </head>
@@ -2030,6 +2049,9 @@ body.mobile-game-active.non-cockpit #exterior-touch-controls{display:flex}
   </div>
 </div>
 <div id="exterior-touch-controls" aria-label="Mobile exterior-view driving controls">
+  <div class="exterior-speed-display" aria-label="Current speed">
+    <span id="exterior-speed-value">0</span><small id="exterior-speed-unit">km/h</small>
+  </div>
   <div class="exterior-control-cluster" id="exterior-steering-controls">
     <button type="button" class="exterior-touch-control steer" data-control="left" aria-label="Hold to steer left">◀<small>LEFT</small></button>
     <button type="button" class="exterior-touch-control steer" data-control="right" aria-label="Hold to steer right">▶<small>RIGHT</small></button>
@@ -2037,6 +2059,7 @@ body.mobile-game-active.non-cockpit #exterior-touch-controls{display:flex}
   <div class="exterior-control-cluster" id="exterior-pedal-controls">
     <button type="button" class="exterior-touch-control brake" data-control="brake" aria-label="Hold to brake">▼<small>BRAKE</small></button>
     <button type="button" class="exterior-touch-control gas" data-control="gas" aria-label="Hold to accelerate">▲<small>GAS</small></button>
+    <button type="button" class="exterior-touch-control boost" data-control="boost" aria-label="Hold to use nitro">⚡<small>NITRO</small></button>
   </div>
 </div>
 <div id="start">
@@ -2058,7 +2081,7 @@ body.mobile-game-active.non-cockpit #exterior-touch-controls{display:flex}
   </div>
   <button class="sub" id="units-btn" style="margin-top:10px;padding:8px 18px;font-size:12px">UNITS: KM/H</button>
   <div class="keys"><span id="desktop-keys">Desktop: Steer <b>A/D</b> or arrows · Gas <b>W</b> · Brake <b>S / Space</b> · Boost <b>Shift</b><br></span>
-  Mobile cockpit: <b>tilt or drag the wheel</b> · exterior views: <b>left/right + gas/brake buttons</b><br>
+  Mobile cockpit: <b>tilt or drag the wheel</b> · exterior views: <b>left/right + gas/brake/nitro buttons</b><br>
   <span id="extra-shortcuts" style="opacity:.75">C car · V track · <b>B</b> garage (switch / load .glb cars) · Tab camera · R rain · M mute · P pause · controller supported · <b>U</b> units · build mobile-layout-v7</span></div>
 </div>
 <div id="crash">
@@ -9249,6 +9272,10 @@ function updateDash() {
   const speedUnit = _gid('speed-unit');
   speedReadout.firstChild.nodeValue = speedShown;
   speedUnit.textContent = speedUnitLabel() + ' · ' + gear;
+  const exteriorSpeed = _gid('exterior-speed-value');
+  const exteriorSpeedUnit = _gid('exterior-speed-unit');
+  if (exteriorSpeed) exteriorSpeed.textContent = speedShown;
+  if (exteriorSpeedUnit) exteriorSpeedUnit.textContent = speedUnitLabel();
   const spdLabel = _gid('spd-label');
   if (spdLabel) spdLabel.textContent = useMph ? 'MPH' : 'KM/H';
   _gid('dash-lap-value').textContent = lap;
